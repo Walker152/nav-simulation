@@ -76,9 +76,12 @@ def _launch(context):
             }], extra_arguments=[{'use_intra_process_comms': True}],
         )], on_exit=lambda event, context: [] if context.is_shutdown else [
             Shutdown(reason='MID360 simulation input container exited')])
+    platform_cfg = yaml.safe_load(Path(files['platform_config']).read_text())
+    chassis_type = platform_cfg.get('chassis_type', 'swerve')
+    cmd_output_topic = '/omni/cmd_vel' if chassis_type == 'omni' else '/kinco_swerve/cmd_vel/selected'
     return [
         SetUseSimTime(True),
-        LogInfo(msg=f'Dual MID360 -> fusion -> Point-LIO -> backend global localization -> navigation; prior={files["prior_map"]}'),
+        LogInfo(msg=f'[{chassis_type}] Dual MID360 -> fusion -> Point-LIO -> backend global localization -> navigation; prior={files["prior_map"]}'),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(str(share / 'launch/swerve_odin.launch.py')),
             launch_arguments={
                 'config': files['platform_config'], 'world': value('world'),
@@ -104,9 +107,9 @@ def _launch(context):
                 'rviz': value('rviz'), 'autostart': value('autostart'),
             }.items())]),
         Node(package='sentry_simulation', executable='sentry_sim_cmd_adapter',
-             name='swerve_navigation_command', output='screen', parameters=[{
-                 'use_sim_time': True, 'chassis_type': 'swerve', 'input_topic': '/cmd_vel',
-                 'output_topic': '/kinco_swerve/cmd_vel/selected',
+             name='sim_navigation_command', output='screen', parameters=[{
+                 'use_sim_time': True, 'chassis_type': chassis_type, 'input_topic': '/cmd_vel',
+                 'output_topic': cmd_output_topic,
              }]),
     ]
 

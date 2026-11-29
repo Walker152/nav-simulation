@@ -1,0 +1,113 @@
+# Dual MID360 installation for the circular 4-omni-wheel robot (r_body=0.25m, r_wheel=0.30m, h=0.25m).
+# Both MID360 housings sit on the z_world=0.185m top deck; optical origins at z_base=+0.065m (z_world=0.245m),
+# keeping total robot height <= 0.250 m with unobstructed 360-deg FOV above the deck.
+frames:
+  primary_lidar: livox_left
+  secondary_lidar: livox_right
+  primary_imu: livox_left_imu
+topics:
+  primary_lidar: /livox/lidar_192_168_1_127
+  secondary_lidar: /livox/lidar_192_168_1_137
+  primary_imu: /livox/imu_192_168_1_127
+  imu_si: /livox/imu_left_si
+  merged: /livox/lidar_merged
+primary_in_base:
+  xyz_m:
+  - 0.150
+  - -0.150
+  - 0.065
+  rpy_deg:
+  - 0.0
+  - 0.0
+  - -90.0
+secondary_in_base:
+  xyz_m:
+  - -0.150
+  - 0.150
+  - 0.065
+  rpy_deg:
+  - 0.0
+  - 0.0
+  - 90.0
+primary_lidar_in_imu:
+  xyz_m:
+  - -0.011
+  - -0.02329
+  - 0.04412
+  rpy_deg:
+  - 0.0
+  - 0.0
+  - 0.0
+merger:
+  input_mode: dual
+  performance_log_path: ~/.ros/nature_will/mid360/fusion_performance.csv
+  use_sim_time: false
+  validate_input_frames: false
+  enforce_global_point_order: true
+  temporal_mode: common_end
+  reliable_transport: true
+  sync_tolerance_ms: 50.0
+  queue_size: 20
+  min_dist_primary_m: 0.1
+  min_dist_secondary_m: 0.1
+  body_filter:
+    enabled: true
+    use_z: false
+    min_x: -0.31
+    max_x: 0.31
+    min_y: -0.31
+    max_y: 0.31
+    min_z: 0.0
+    max_z: 0.0
+  publish_pc2_preview: true
+  pc2_preview_topic: /livox/lidar_merged_pc2
+driver:
+  ros_parameters:
+    xfer_format: 1
+    multi_topic: 1
+    data_src: 0
+    publish_freq: 10.0
+    output_data_type: 0
+    frame_id: livox_frame
+  sdk_config:
+    lidar_summary_info:
+      lidar_type: 8
+    Mid360s:
+      lidar_net_info:
+        cmd_data_port: 56100
+        push_msg_port: 56200
+        point_data_port: 56300
+        imu_data_port: 56400
+        log_data_port: 56500
+      host_net_info:
+      - host_ip: 192.168.1.1
+        cmd_data_port: 56101
+        push_msg_port: 56201
+        point_data_port: 56301
+        imu_data_port: 56401
+        log_data_port: 56501
+    lidar_configs:
+    - ip: 192.168.1.127
+      pcl_data_type: 1
+      pattern_mode: 0
+      extrinsic_parameter:
+        roll: 0.0
+        pitch: 0.0
+        yaw: 0.0
+        x: 0
+        y: 0
+        z: 0
+    - ip: 192.168.1.137
+      pcl_data_type: 1
+      pattern_mode: 0
+      extrinsic_parameter:
+        roll: 0.0
+        pitch: 0.0
+        yaw: 0.0
+        x: 0
+        y: 0
+        z: 0
+navigation_input:
+  topic: /pointlio/imu_odometry
+  cloud_topic: /pointlio/cloud_registered_full
+  timeout: 1.0

@@ -63,8 +63,8 @@ def _launch(context, share, worlds):
              remappings=[('joint_states', '/swerve/joint_states')], output='screen'),
     ])
     if LaunchConfiguration('rviz').perform(context).lower() == 'true':
-        actions.append(Node(package='rviz2', executable='rviz2', name='swerve_rviz',
-                            arguments=['-d', str(share / 'config/swerve_odin.rviz')],
+        actions.append(Node(package='rviz2', executable='rviz2', name='sim_rviz',
+                            arguments=['-d', str(Path(get_package_share_directory('navi2')) / 'config/ours.rviz')],
                             parameters=[{'use_sim_time': True}], output='screen'))
     return actions
 
