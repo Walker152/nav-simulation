@@ -80,6 +80,18 @@ def box_inertia(mass, size):
             mass * (x*x + y*y) / 12)
 
 
+def cylinder_inertia(mass, radius, length):
+    radial = mass * (3 * radius * radius + length * length) / 12
+    axial = mass * radius * radius / 2
+    return (radial, radial, axial)
+
+
+def sphere(radius):
+    geometry = ET.Element('geometry')
+    element(element(geometry, 'sphere'), 'radius', radius)
+    return geometry
+
+
 def joint(model, name, parent, child, axis=None, lower=None, upper=None,
           velocity=None, effort=None, damping=0):
     node = element(model, 'joint', name=name, type='revolute' if axis else 'fixed')
@@ -226,20 +238,27 @@ def add_mid360(model, role, pose, frequency, dynamics, sensors, imu_pose=None):
         element(imu, 'gz_frame_id', name + '_imu')
 
 
-def bridge_config(sensors, publish_ground_truth_tf=True, mid360=False):
+def bridge_config(sensors, publish_ground_truth_tf=True, mid360=False, chassis_type='swerve'):
     entries = []
     def bridge(ros, gz, ros_type, gz_type, direction='GZ_TO_ROS'):
         entries.append(dict(ros_topic_name=ros, gz_topic_name=gz,
                             ros_type_name=ros_type, gz_type_name='gz.msgs.' + gz_type,
                             direction=direction))
     bridge('/clock', '/clock', 'rosgraph_msgs/msg/Clock', 'Clock')
-    bridge('/kinco_swerve/cmd_vel/selected', '/kinco_swerve/cmd_vel/selected',
-           'geometry_msgs/msg/TwistStamped', 'Twist', 'ROS_TO_GZ')
-    for name in ('joint_states', 'joint_targets'):
-        bridge('/swerve/' + name, '/swerve/' + name, 'sensor_msgs/msg/JointState', 'Model')
-    bridge('/swerve/reference_twist', '/swerve/reference_twist', 'geometry_msgs/msg/TwistStamped', 'Twist')
-    for name in ('wheel_odometry', 'ground_truth/odometry'):
-        bridge('/swerve/' + name, '/swerve/' + name, 'nav_msgs/msg/Odometry', 'Odometry')
+    if chassis_type == 'omni':
+        bridge('/omni/cmd_vel', '/omni_circular/cmd_vel',
+               'geometry_msgs/msg/Twist', 'Twist', 'ROS_TO_GZ')
+        bridge('/swerve/joint_states', '/swerve/joint_states', 'sensor_msgs/msg/JointState', 'Model')
+        bridge('/swerve/ground_truth/odometry', '/swerve/ground_truth/odometry',
+               'nav_msgs/msg/Odometry', 'Odometry')
+    else:
+        bridge('/kinco_swerve/cmd_vel/selected', '/kinco_swerve/cmd_vel/selected',
+               'geometry_msgs/msg/TwistStamped', 'Twist', 'ROS_TO_GZ')
+        for name in ('joint_states', 'joint_targets'):
+            bridge('/swerve/' + name, '/swerve/' + name, 'sensor_msgs/msg/JointState', 'Model')
+        bridge('/swerve/reference_twist', '/swerve/reference_twist', 'geometry_msgs/msg/TwistStamped', 'Twist')
+        for name in ('wheel_odometry', 'ground_truth/odometry'):
+            bridge('/swerve/' + name, '/swerve/' + name, 'nav_msgs/msg/Odometry', 'Odometry')
     if publish_ground_truth_tf:
         bridge('/tf', '/swerve/ground_truth/tf', 'tf2_msgs/msg/TFMessage', 'Pose_V')
     if sensors and mid360:
@@ -274,6 +293,9 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
     if (not isinstance(ground_truth_frame, str) or not ground_truth_frame.strip()
             or ground_truth_frame == 'base_link'):
         raise ValueError('ground_truth_frame must be nonempty and distinct from base_link')
+    chassis_type = config.get('chassis_type', 'swerve')
+    if chassis_type not in ('swerve', 'omni'):
+        raise ValueError(f'Unsupported chassis_type: {chassis_type}')
     g, d, c, p = (config[k] for k in ('geometry', 'dynamics', 'control', 'physics'))
     signed = {'body_center_z', 'wheel_center_z', 'sensor_height', 'spindle_center_z'}
     for section in (g, d, c, p):
@@ -285,10 +307,14 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
                 raise ValueError(f'{key} must be finite' + ('' if key in signed else ' and positive'))
     if p['step'] > .1:
         raise ValueError('physics.step must be <= 0.1 s, the controller dt limit')
-    if not 0 < g['steering_limit'] < g['steering_hard_limit'] < math.pi:
-        raise ValueError('steering targets must lie within physical endpoints below pi')
-    if g['wheelbase'] >= g['length'] or g['track'] >= g['width']:
-        raise ValueError('steering axes must be inside the chassis perimeter')
+    if chassis_type == 'swerve':
+        if not 0 < g['steering_limit'] < g['steering_hard_limit'] < math.pi:
+            raise ValueError('steering targets must lie within physical endpoints below pi')
+        if g['wheelbase'] >= g['length'] or g['track'] >= g['width']:
+            raise ValueError('steering axes must be inside the chassis perimeter')
+    else:
+        if g['wheel_outer_radius'] <= g['body_radius'] + g['wheel_contact_width'] / 2:
+            raise ValueError('wheel_outer_radius must clear body_radius + half wheel width')
     if spawn is None:
         spawn = dict(x=0, y=0, z=0, yaw=0)
     for key in ('x', 'y', 'z', 'yaw'):
@@ -309,44 +335,99 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f'Invalid MID360 publish_freq: {error}') from error
         sensor_mass = 2 * .265
-    body_mass = d['total_mass'] - 4 * (d['steer_mass'] + d['wheel_mass']) - sensor_mass
+    if chassis_type == 'omni':
+        body_mass = d['total_mass'] - 4 * d['wheel_mass'] - sensor_mass
+    else:
+        body_mass = d['total_mass'] - 4 * (d['steer_mass'] + d['wheel_mass']) - sensor_mass
     if body_mass <= 0:
         raise ValueError('total_mass must exceed the four modules and sensor bodies')
     sdf = ET.Element('sdf', version='1.9')
-    model = element(sdf, 'model', name='swerve_odin', canonical_link='base_link')
+    model_name = 'omni_circular' if chassis_type == 'omni' else 'swerve_odin'
+    model = element(sdf, 'model', name=model_name, canonical_link='base_link')
+    if chassis_type == 'omni':
+        model.set('xmlns:gz', 'http://gazebosim.org/schema')
     element(model, 'self_collide', 'false')
-    size = (g['length'], g['width'], g['body_height'])
-    body = physical_link(model, 'base_link', '__model__', (0,)*6, body_mass,
-                         box_inertia(body_mass, size), box(size), (0, 0, g['body_center_z'], 0, 0, 0),
-                         '0.12 0.17 0.22 1', d)
-    # Decorative top plate, perimeter accents and service cover; mass is included
-    # in the single chassis inertia assumption, no duplicate collision geometry.
-    top = g['body_center_z'] + g['body_height']/2
-    visual(body, 'aluminium_deck', box((g['length']-.018, g['width']-.018, .008)),
-           (0, 0, top+.004, 0, 0, 0), '0.58 0.64 0.69 1')
-    visual(body, 'service_cover', box((.34, .26, .018)), (0, 0, top+.017, 0, 0, 0), '0.07 0.10 0.13 1')
-    for sign in (-1, 1):
-        visual(body, f'side_accent_{sign}', box((g['length']-.08, .005, .018)),
-               (0, sign*(g['width']/2+.001), g['body_center_z'], 0, 0, 0), '0.05 0.65 0.63 1')
-    for prefix, sx, sy in zip(MODULES, (1, 1, -1, -1), (1, -1, 1, -1)):
-        steer, wheel = prefix+'_steer_link', prefix+'_wheel_link'
-        # Upright steering spindle and a Y-axis wheel with no caster offset.
-        knuckle_size = (g['spindle_length'], g['spindle_width'], g['spindle_height'])
-        physical_link(model, steer, 'base_link',
-                      (sx*g['wheelbase']/2, sy*g['track']/2, g['wheel_center_z'], 0, 0, 0),
-                      d['steer_mass'], box_inertia(d['steer_mass'], knuckle_size), box(knuckle_size),
-                      (0, 0, g['spindle_center_z'], 0, 0, 0), '0.26 0.30 0.34 1', d)
-        r, w, m = g['wheel_radius'], g['wheel_contact_width'], d['wheel_mass']
-        radial, axial = m*(3*r*r+w*w)/12, m*r*r/2
-        tire = physical_link(model, wheel, steer, (0,)*6, m, (radial, axial, radial),
-                             cylinder(r, w), (0, 0, 0, math.pi/2, 0, 0), '0.025 0.03 0.035 1', d)
-        visual(tire, prefix+'_hub', cylinder(r*.53, w+.002),
-               (0, 0, 0, math.pi/2, 0, 0), '0.65 0.69 0.72 1')
-        joint(model, prefix+'_steer_joint', 'base_link', steer, '0 0 1',
-              -g['steering_hard_limit'], g['steering_hard_limit'],
-              c['max_steering_velocity'], c['steering_torque'], d['steering_damping'])
-        joint(model, prefix+'_wheel_joint', steer, wheel, '0 1 0',
-              velocity=c['max_wheel_speed']/r, effort=c['wheel_torque'], damping=d['wheel_damping'])
+    if chassis_type == 'omni':
+        r_body, h_body = g['body_radius'], g['body_height']
+        body = physical_link(model, 'base_link', '__model__', (0,)*6, body_mass,
+                             cylinder_inertia(body_mass, r_body, h_body), cylinder(r_body, h_body),
+                             (0, 0, g['body_center_z'], 0, 0, 0), '0.12 0.17 0.22 1', d)
+        top = g['body_center_z'] + h_body / 2
+        visual(body, 'aluminium_deck', cylinder(r_body - .008, .006),
+               (0, 0, top + .003, 0, 0, 0), '0.58 0.64 0.69 1')
+        # Forward heading indicator stripe on the top deck (+X).
+        visual(body, 'heading_marker', box((r_body * .65, .028, .006)),
+               (r_body * .35, 0, top + .007, 0, 0, 0), '0.05 0.72 0.68 1')
+        visual(body, 'perimeter_accent', cylinder(r_body + .002, .018),
+               (0, 0, g['body_center_z'], 0, 0, 0), '0.05 0.65 0.63 1')
+        r_w, w_w, m_w = g['wheel_radius'], g['wheel_contact_width'], d['wheel_mass']
+        r_hub = g['wheel_outer_radius'] - w_w / 2
+        omni_angles = (math.pi / 4, -math.pi / 4, 3 * math.pi / 4, -3 * math.pi / 4)
+        for prefix, theta in zip(MODULES, omni_angles):
+            cx, cy = r_hub * math.cos(theta), r_hub * math.sin(theta)
+            # Radial strut arm visually linking cylindrical body to wheel hub.
+            arm_len = r_hub - r_body + .02
+            arm_r = r_body + arm_len / 2 - .01
+            visual(body, prefix + '_arm', box((arm_len, .028, .028)),
+                   (arm_r * math.cos(theta), arm_r * math.sin(theta), g['wheel_center_z'] + .02, 0, 0, theta),
+                   '0.26 0.30 0.34 1')
+            wheel = prefix + '_wheel'
+            link = element(model, 'link', name=wheel)
+            element(link, 'pose', numbers((cx, cy, g['wheel_center_z'], 0, math.pi / 2, theta)),
+                    relative_to='base_link')
+            inertial = element(link, 'inertial')
+            element(inertial, 'mass', m_w)
+            inertia = element(inertial, 'inertia')
+            for key, value in zip(('ixx', 'iyy', 'izz'), cylinder_inertia(m_w, r_w, w_w)):
+                element(inertia, key, value)
+            collision = element(link, 'collision', name=wheel + '_collision')
+            collision.append(sphere(r_w))
+            surface = element(collision, 'surface')
+            friction = element(element(surface, 'friction'), 'ode')
+            element(friction, 'mu', d['friction'])
+            element(friction, 'mu2', d['lateral_friction'])
+            fdir = element(friction, 'fdir1', numbers((-math.sin(theta), math.cos(theta), 0)))
+            fdir.set('gz:expressed_in', 'base_link')
+            contact = element(element(surface, 'contact'), 'ode')
+            element(contact, 'kp', d['contact_stiffness'])
+            element(contact, 'kd', d['contact_damping'])
+            visual(link, wheel + '_tire', cylinder(r_w, w_w), (0,)*6, '0.025 0.03 0.035 1')
+            visual(link, wheel + '_hub', cylinder(r_w * .55, w_w + .004), (0,)*6, '0.65 0.69 0.72 1')
+            joint(model, prefix + '_joint', 'base_link', wheel, '0 0 1',
+                  velocity=60.0, effort=50.0, damping=d['wheel_damping'])
+    else:
+        size = (g['length'], g['width'], g['body_height'])
+        body = physical_link(model, 'base_link', '__model__', (0,)*6, body_mass,
+                             box_inertia(body_mass, size), box(size), (0, 0, g['body_center_z'], 0, 0, 0),
+                             '0.12 0.17 0.22 1', d)
+        # Decorative top plate, perimeter accents and service cover; mass is included
+        # in the single chassis inertia assumption, no duplicate collision geometry.
+        top = g['body_center_z'] + g['body_height']/2
+        visual(body, 'aluminium_deck', box((g['length']-.018, g['width']-.018, .008)),
+               (0, 0, top+.004, 0, 0, 0), '0.58 0.64 0.69 1')
+        visual(body, 'service_cover', box((.34, .26, .018)), (0, 0, top+.017, 0, 0, 0), '0.07 0.10 0.13 1')
+        for sign in (-1, 1):
+            visual(body, f'side_accent_{sign}', box((g['length']-.08, .005, .018)),
+                   (0, sign*(g['width']/2+.001), g['body_center_z'], 0, 0, 0), '0.05 0.65 0.63 1')
+        for prefix, sx, sy in zip(MODULES, (1, 1, -1, -1), (1, -1, 1, -1)):
+            steer, wheel = prefix+'_steer_link', prefix+'_wheel_link'
+            # Upright steering spindle and a Y-axis wheel with no caster offset.
+            knuckle_size = (g['spindle_length'], g['spindle_width'], g['spindle_height'])
+            physical_link(model, steer, 'base_link',
+                          (sx*g['wheelbase']/2, sy*g['track']/2, g['wheel_center_z'], 0, 0, 0),
+                          d['steer_mass'], box_inertia(d['steer_mass'], knuckle_size), box(knuckle_size),
+                          (0, 0, g['spindle_center_z'], 0, 0, 0), '0.26 0.30 0.34 1', d)
+            r, w, m = g['wheel_radius'], g['wheel_contact_width'], d['wheel_mass']
+            radial, axial = m*(3*r*r+w*w)/12, m*r*r/2
+            tire = physical_link(model, wheel, steer, (0,)*6, m, (radial, axial, radial),
+                                 cylinder(r, w), (0, 0, 0, math.pi/2, 0, 0), '0.025 0.03 0.035 1', d)
+            visual(tire, prefix+'_hub', cylinder(r*.53, w+.002),
+                   (0, 0, 0, math.pi/2, 0, 0), '0.65 0.69 0.72 1')
+            joint(model, prefix+'_steer_joint', 'base_link', steer, '0 0 1',
+                  -g['steering_hard_limit'], g['steering_hard_limit'],
+                  c['max_steering_velocity'], c['steering_torque'], d['steering_damping'])
+            joint(model, prefix+'_wheel_joint', steer, wheel, '0 1 0',
+                  velocity=c['max_wheel_speed']/r, effort=c['wheel_torque'], damping=d['wheel_damping'])
     if mid360_config is not None:
         add_mid360(model, 'primary', primary, frequency, d, sensors, imu_pose=imu_pose)
         add_mid360(model, 'secondary', secondary, frequency, d, sensors)
@@ -354,8 +435,12 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
         # Place the outer housing faces flush with the measured chassis perimeter.
         # The body/IMU origin is the canonical asset's housing centre.
         housing_depth = float(odin.findtext('link/collision/geometry/box/size').split()[0])
-        mount_x = (g['length'] - housing_depth) / 2
-        mount_y = (g['width'] - housing_depth) / 2
+        if chassis_type == 'omni':
+            mount_x = g['body_radius'] - housing_depth / 2
+            mount_y = g['body_radius'] - housing_depth / 2
+        else:
+            mount_x = (g['length'] - housing_depth) / 2
+            mount_y = (g['width'] - housing_depth) / 2
         mounts = ((mount_x, 0, 0), (-mount_x, 0, math.pi),
                   (0, mount_y, math.pi/2), (0, -mount_y, -math.pi/2))
         for direction, (x, y, yaw) in zip(DIRECTIONS, mounts):
@@ -377,11 +462,22 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
                             instance.remove(sensor)
                 model.append(instance)
             joint(model, prefix+'_mount', 'base_link', prefix+'_body')
-    drive = element(model, 'plugin', filename='libSwerveDrive.so', name='sentry_simulation::SwerveDrive')
-    for key in ('wheel_radius', 'wheelbase', 'track', 'steering_limit', 'steering_hard_limit'):
-        element(drive, key, g[key])
-    for key, value in c.items():
-        element(drive, key, value)
+    if chassis_type == 'omni':
+        drive = element(model, 'plugin', filename='libMecanumDrive2.so', name='gz::sim::systems::MecanumDrive2')
+        element(drive, 'chassis_link', 'base_link')
+        for prefix in ('front_right', 'front_left', 'rear_right', 'rear_left'):
+            element(drive, prefix + '_joint', prefix + '_joint')
+        jsp = element(model, 'plugin', filename='gz-sim-joint-state-publisher-system',
+                      name='gz::sim::systems::JointStatePublisher')
+        element(jsp, 'topic', '/swerve/joint_states')
+        for prefix in MODULES:
+            element(jsp, 'joint_name', prefix + '_joint')
+    else:
+        drive = element(model, 'plugin', filename='libSwerveDrive.so', name='sentry_simulation::SwerveDrive')
+        for key in ('wheel_radius', 'wheelbase', 'track', 'steering_limit', 'steering_hard_limit'):
+            element(drive, key, g[key])
+        for key, value in c.items():
+            element(drive, key, value)
     odometry = element(model, 'plugin', filename='gz-sim-odometry-publisher-system',
                        name='gz::sim::systems::OdometryPublisher')
     for key, value in dict(odom_frame=ground_truth_frame, robot_base_frame='base_link', dimensions=3,
@@ -412,7 +508,8 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
         ET.indent(root)
         ET.ElementTree(root).write(paths[key], encoding='utf-8', xml_declaration=True)
     paths['bridge'].write_text(yaml.safe_dump(
-        bridge_config(sensors, publish_ground_truth_tf, mid360=mid360_config is not None), sort_keys=False))
+        bridge_config(sensors, publish_ground_truth_tf, mid360=mid360_config is not None,
+                      chassis_type=chassis_type), sort_keys=False))
     for key in ('model', 'world', 'bridge'):
         paths[key].write_text(gazebo_text(paths[key].read_text()))
     return paths
