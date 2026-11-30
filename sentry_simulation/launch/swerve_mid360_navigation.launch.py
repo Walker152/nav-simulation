@@ -97,6 +97,7 @@ def _launch(context):
                  'use_sim_time': True, 'input_topic': '/sim/mid360/primary/imu',
                  'output_topic': topics['primary_imu'], 'frame_id': frames['primary_imu'],
                  'accel_scale': 1.0 / 9.81, 'reliable_transport': True,
+                 'accel_clamp': 24.0, 'accel_lpf_alpha': 0.35,
              }]),
         RosTimer(period=1.0, actions=[IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(navigation / 'launch/mid360_navigation.launch.py')),

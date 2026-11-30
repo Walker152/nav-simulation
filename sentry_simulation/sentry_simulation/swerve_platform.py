@@ -351,7 +351,7 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
         r_body, h_body = g['body_radius'], g['body_height']
         body = physical_link(model, 'base_link', '__model__', (0,)*6, body_mass,
                              cylinder_inertia(body_mass, r_body, h_body), cylinder(r_body, h_body),
-                             (0, 0, g['body_center_z'], 0, 0, 0), '0.12 0.17 0.22 1', d)
+                             (0, 0, g['body_center_z'], 0, 0, 0), '0.12 0.17 0.22 1', {**d, 'friction': 0.05})
         top = g['body_center_z'] + h_body / 2
         visual(body, 'aluminium_deck', cylinder(r_body - .008, .006),
                (0, 0, top + .003, 0, 0, 0), '0.58 0.64 0.69 1')
@@ -465,6 +465,7 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
     if chassis_type == 'omni':
         drive = element(model, 'plugin', filename='libMecanumDrive2.so', name='gz::sim::systems::MecanumDrive2')
         element(drive, 'chassis_link', 'base_link')
+        element(drive, 'force_offset_z', g['wheel_center_z'])
         for prefix in ('front_right', 'front_left', 'rear_right', 'rear_left'):
             element(drive, prefix + '_joint', prefix + '_joint')
         jsp = element(model, 'plugin', filename='gz-sim-joint-state-publisher-system',
