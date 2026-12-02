@@ -101,10 +101,10 @@ void MecanumDrive2::Configure(const Entity &_entity,
     this->dataPtr->odomPub = this->dataPtr->node.Advertise<msgs::Odometry>(odomTopic);
     this->dataPtr->odomFrameId=this->dataPtr->model.Name(_ecm) + "/odom" ;
     this->dataPtr->odomChildFrameId = this->dataPtr->model.Name(_ecm) + "/" + SENTRY_GZ::common::replaceAll(chassisLinkName, "::", "/");
-    // Calibrated finite-effort velocity servos. Integral effort compensates the
-    // retained wheel damping/contact losses; mass and contact physics stay active.
-    this->dataPtr->xPid.Init(450, 600, 0, 140, -140, 220, -220, 0);
-    this->dataPtr->yPid.Init(450, 600, 0, 140, -140, 220, -220, 0);
+    // Calibrated finite-effort velocity servos (overdamped: zeta ~= 1.53 at 18 kg).
+    // Integral effort compensates wheel damping, contact losses, and ramp gravity.
+    this->dataPtr->xPid.Init(650, 2500, 0, 160, -160, 240, -240, 0);
+    this->dataPtr->yPid.Init(650, 2500, 0, 160, -160, 240, -240, 0);
     this->dataPtr->wPid.Init(120, 200, 0, 25, -25, 50, -50, 0);
 }
 
