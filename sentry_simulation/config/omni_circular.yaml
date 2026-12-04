@@ -1,6 +1,6 @@
 # Circular 4-omni-wheel RM robot platform.
 # Outer wheel envelope radius: 0.300 m; cylindrical chassis body radius: 0.250 m;
-# total height (including top-mounted dual MID360 sensors): 0.2205 m.
+# total height (including top-mounted 15-deg outward-tilted dual MID360 sensors): 0.2282 m.
 chassis_type: omni
 geometry:
   body_radius: 0.250         # Cylindrical chassis body radius [m].
