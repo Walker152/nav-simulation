@@ -1,23 +1,23 @@
 # Circular 4-omni-wheel RM robot platform.
 # Outer wheel envelope radius: 0.300 m; cylindrical chassis body radius: 0.250 m;
-# total height (including top-mounted dual MID360 sensors): 0.250 m.
+# total height (including top-mounted 15-deg outward-tilted dual MID360 sensors): 0.2282 m.
 chassis_type: omni
 geometry:
   body_radius: 0.250         # Cylindrical chassis body radius [m].
   wheel_outer_radius: 0.300  # Outer radius to omni wheel edge [m].
   wheel_radius: 0.055        # Omni wheel radius [m].
   wheel_contact_width: 0.036 # Wheel axial thickness [m]; hub sits at 0.282 m radius.
-  body_height: 0.150         # Cylindrical body span z_world = [0.035, 0.185] m.
-  body_center_z: -0.070      # base_link is at z_world = 0.180 m; body center at 0.110 m.
+  body_height: 0.090         # Cylindrical body span z_world = [0.070, 0.160] m.
+  body_center_z: -0.065      # base_link is at z_world = 0.180 m; body center at 0.115 m.
   wheel_center_z: -0.125     # 0.055 m wheel radius - 0.180 m base_ground_clearance.
   sensor_height: 0.035       # Odin mounting height when Odin sensors are selected.
 dynamics:
   total_mass: 18.0           # Includes chassis, four omni wheels, and sensors.
   wheel_mass: 0.6
   friction: 0.6
-  lateral_friction: 0.10
-  contact_stiffness: 1000000.0
-  contact_damping: 100.0
+  lateral_friction: 0.05
+  contact_stiffness: 25000.0
+  contact_damping: 650.0
   wheel_damping: 0.02
 control:
   publish_rate: 100.0

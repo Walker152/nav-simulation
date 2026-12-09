@@ -29,5 +29,66 @@
       <pose>0 0 0 0 0 0</pose>
       <name>rmuc_2026</name>
     </include>
+
+    <!-- Perimeter guardrails aligned to rmuc_2026.pgm outer boundary (x in [0.20, 28.85], y in [0.00, 14.95]) -->
+    <model name="rmuc_2026_perimeter_fence">
+      <static>true</static>
+      <link name="fence_south">
+        <pose>14.525 -0.05 0.25 0 0 0</pose>
+        <collision name="col">
+          <geometry><box><size>28.85 0.10 0.90</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>28.85 0.10 0.90</size></box></geometry>
+          <material>
+            <ambient>0.28 0.30 0.34 1</ambient>
+            <diffuse>0.48 0.50 0.54 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+      <link name="fence_north">
+        <pose>14.525 15.00 0.25 0 0 0</pose>
+        <collision name="col">
+          <geometry><box><size>28.85 0.10 0.90</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>28.85 0.10 0.90</size></box></geometry>
+          <material>
+            <ambient>0.28 0.30 0.34 1</ambient>
+            <diffuse>0.48 0.50 0.54 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+      <link name="fence_west">
+        <pose>0.15 7.475 0.25 0 0 0</pose>
+        <collision name="col">
+          <geometry><box><size>0.10 15.15 0.90</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>0.10 15.15 0.90</size></box></geometry>
+          <material>
+            <ambient>0.28 0.30 0.34 1</ambient>
+            <diffuse>0.48 0.50 0.54 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+      <link name="fence_east">
+        <pose>28.90 7.475 0.25 0 0 0</pose>
+        <collision name="col">
+          <geometry><box><size>0.10 15.15 0.90</size></box></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><box><size>0.10 15.15 0.90</size></box></geometry>
+          <material>
+            <ambient>0.28 0.30 0.34 1</ambient>
+            <diffuse>0.48 0.50 0.54 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
   </world>
 </sdf>

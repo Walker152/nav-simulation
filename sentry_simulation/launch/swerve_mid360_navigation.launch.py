@@ -79,6 +79,8 @@ def _launch(context):
     platform_cfg = yaml.safe_load(Path(files['platform_config']).read_text())
     chassis_type = platform_cfg.get('chassis_type', 'swerve')
     cmd_output_topic = '/omni/cmd_vel' if chassis_type == 'omni' else '/kinco_swerve/cmd_vel/selected'
+    sim_imu_rate = max(200, int(round(1.0 / platform_cfg['physics']['step'])))
+    sim_imu_decimation = max(1, int(round(sim_imu_rate / 200.0)))
     return [
         SetUseSimTime(True),
         LogInfo(msg=f'[{chassis_type}] Dual MID360 -> fusion -> Point-LIO -> backend global localization -> navigation; prior={files["prior_map"]}'),
@@ -90,13 +92,15 @@ def _launch(context):
                 'publish_ground_truth_tf': 'false', 'ground_truth_frame': 'world',
             }.items()),
         adapter,
-        # Gazebo is SI; emulate Livox raw g so the canonical hardware conversion
-        # remains the only SI input used by Point-LIO.
+        # Gazebo is SI and runs at physics step rate; boxcar-decimate and linearly
+        # low-pass filter (momentum-conserving, no nonlinear clamp) while emulating
+        # Livox raw g so the canonical hardware conversion remains the only SI input.
         Node(package='dual_mid360_fusion', executable='imu_si_node', name='mid360_sim_raw_imu',
              output='screen', parameters=[{
                  'use_sim_time': True, 'input_topic': '/sim/mid360/primary/imu',
                  'output_topic': topics['primary_imu'], 'frame_id': frames['primary_imu'],
                  'accel_scale': 1.0 / 9.81, 'reliable_transport': True,
+                 'decimation': sim_imu_decimation, 'accel_lpf_alpha': 0.22,
              }]),
         RosTimer(period=1.0, actions=[IncludeLaunchDescription(
             PythonLaunchDescriptionSource(str(navigation / 'launch/mid360_navigation.launch.py')),

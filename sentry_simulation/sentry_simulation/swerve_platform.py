@@ -190,7 +190,7 @@ def inverse_pose(pose):
     return (*translation, inverse_roll, inverse_pitch, inverse_yaw)
 
 
-def add_mid360(model, role, pose, frequency, dynamics, sensors, imu_pose=None):
+def add_mid360(model, role, pose, frequency, dynamics, sensors, imu_pose=None, imu_rate=200):
     """Mount one physical device; both scan halves share the calibrated light origin."""
     name = 'sim_mid360_' + role
     size, mass = (.065, .060, .065), .265  # Existing MID360 simulation assumptions.
@@ -233,7 +233,7 @@ def add_mid360(model, role, pose, frequency, dynamics, sensors, imu_pose=None):
         imu = element(link, 'sensor', name=name + '_imu', type='imu')
         element(imu, 'pose', numbers(imu_pose))
         element(imu, 'topic', '/sim/mid360/primary/imu')
-        element(imu, 'update_rate', 200)
+        element(imu, 'update_rate', imu_rate)
         element(imu, 'always_on', 'true')
         element(imu, 'gz_frame_id', name + '_imu')
 
@@ -351,7 +351,7 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
         r_body, h_body = g['body_radius'], g['body_height']
         body = physical_link(model, 'base_link', '__model__', (0,)*6, body_mass,
                              cylinder_inertia(body_mass, r_body, h_body), cylinder(r_body, h_body),
-                             (0, 0, g['body_center_z'], 0, 0, 0), '0.12 0.17 0.22 1', d)
+                             (0, 0, g['body_center_z'], 0, 0, 0), '0.12 0.17 0.22 1', {**d, 'friction': 0.05})
         top = g['body_center_z'] + h_body / 2
         visual(body, 'aluminium_deck', cylinder(r_body - .008, .006),
                (0, 0, top + .003, 0, 0, 0), '0.58 0.64 0.69 1')
@@ -429,7 +429,10 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
             joint(model, prefix+'_wheel_joint', steer, wheel, '0 1 0',
                   velocity=c['max_wheel_speed']/r, effort=c['wheel_torque'], damping=d['wheel_damping'])
     if mid360_config is not None:
-        add_mid360(model, 'primary', primary, frequency, d, sensors, imu_pose=imu_pose)
+        # Sample IMU at full physics tick rate so downstream boxcar decimation
+        # integrates every step without aliasing rigid-body contact impulses.
+        imu_rate = max(200, int(round(1.0 / p['step'])))
+        add_mid360(model, 'primary', primary, frequency, d, sensors, imu_pose=imu_pose, imu_rate=imu_rate)
         add_mid360(model, 'secondary', secondary, frequency, d, sensors)
     else:
         # Place the outer housing faces flush with the measured chassis perimeter.
@@ -465,6 +468,7 @@ def build_assets(config, share, output, sensors=True, world_path=None, spawn=Non
     if chassis_type == 'omni':
         drive = element(model, 'plugin', filename='libMecanumDrive2.so', name='gz::sim::systems::MecanumDrive2')
         element(drive, 'chassis_link', 'base_link')
+        element(drive, 'force_offset_z', g['wheel_center_z'])
         for prefix in ('front_right', 'front_left', 'rear_right', 'rear_left'):
             element(drive, prefix + '_joint', prefix + '_joint')
         jsp = element(model, 'plugin', filename='gz-sim-joint-state-publisher-system',

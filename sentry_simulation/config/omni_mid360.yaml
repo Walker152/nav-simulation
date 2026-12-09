@@ -1,6 +1,8 @@
-# Dual MID360 installation for the circular 4-omni-wheel robot (r_body=0.25m, r_wheel=0.30m, h=0.25m).
-# Both MID360 housings sit on the z_world=0.185m top deck; optical origins at z_base=+0.065m (z_world=0.245m),
-# keeping total robot height <= 0.250 m with unobstructed 360-deg FOV above the deck.
+# Dual MID360 installation for the circular 4-omni-wheel robot (r_body=0.25m, r_wheel=0.30m, h=0.2282m).
+# Symmetric left/right mounts at y=±0.150m facing forward (yaw=0 deg), tilted 15 deg outward
+# around base_link +X (left roll=-15 deg, right roll=+15 deg).
+# The top deck is at z_world=0.160m; optical origins are at z_base=+0.038m (z_world=0.218m),
+# giving max tilted collision height 0.2282 m (visual 0.2240 m) below the RMUC 2026 tunnel beams.
 frames:
   primary_lidar: livox_left
   secondary_lidar: livox_right
@@ -13,22 +15,22 @@ topics:
   merged: /livox/lidar_merged
 primary_in_base:
   xyz_m:
+  - 0.0
   - 0.150
-  - -0.150
-  - 0.065
+  - 0.038
   rpy_deg:
+  - -15.0
   - 0.0
   - 0.0
-  - -90.0
 secondary_in_base:
   xyz_m:
+  - 0.0
   - -0.150
-  - 0.150
-  - 0.065
+  - 0.038
   rpy_deg:
+  - 15.0
   - 0.0
   - 0.0
-  - 90.0
 primary_lidar_in_imu:
   xyz_m:
   - -0.011

@@ -41,6 +41,7 @@ public:
     Model model{kNullEntity};
     //chassis link
     Entity chassisLink{kNullEntity};
+    double forceOffsetZ{0.0};
     //pid
     SENTRY_GZ::math::PID xPid;
     SENTRY_GZ::math::PID yPid;
@@ -71,6 +72,7 @@ void MecanumDrive2::Configure(const Entity &_entity,
         return;
     }
     // Get params from SDF
+    this->dataPtr->forceOffsetZ = _sdf->Get<double>("force_offset_z", 0.0).first;
     // Get chassis link
     const std::string chassisLinkName = _sdf->Get<std::string>("chassis_link");
     this->dataPtr->chassisLink = this->dataPtr->model.LinkByName(_ecm, chassisLinkName);
@@ -99,11 +101,11 @@ void MecanumDrive2::Configure(const Entity &_entity,
     this->dataPtr->odomPub = this->dataPtr->node.Advertise<msgs::Odometry>(odomTopic);
     this->dataPtr->odomFrameId=this->dataPtr->model.Name(_ecm) + "/odom" ;
     this->dataPtr->odomChildFrameId = this->dataPtr->model.Name(_ecm) + "/" + SENTRY_GZ::common::replaceAll(chassisLinkName, "::", "/");
-    // Calibrated finite-effort velocity servos. Integral effort compensates the
-    // retained wheel damping/contact losses; mass and contact physics stay active.
-    this->dataPtr->xPid.Init(500, 1000, 0, 150, -150, 250, -250, 0);
-    this->dataPtr->yPid.Init(500, 1000, 0, 150, -150, 250, -250, 0);
-    this->dataPtr->wPid.Init(200, 400, 0, 30, -30, 100, -100, 0);
+    // Calibrated finite-effort velocity servos (overdamped: zeta ~= 1.53 at 18 kg).
+    // Integral effort compensates wheel damping, contact losses, and ramp gravity.
+    this->dataPtr->xPid.Init(650, 2500, 0, 160, -160, 240, -240, 0);
+    this->dataPtr->yPid.Init(650, 2500, 0, 160, -160, 240, -240, 0);
+    this->dataPtr->wPid.Init(120, 200, 0, 25, -25, 50, -50, 0);
 }
 
 void MecanumDrive2::PreUpdate(const SENTRY_GZ::SENTRY_SIM::UpdateInfo &_info,
@@ -166,7 +168,8 @@ void MecanumDrive2::PreUpdate(const SENTRY_GZ::SENTRY_SIM::UpdateInfo &_info,
     auto torque = chassisPose.Rot().RotateVector(tmpTorque);
     // gzmsg << "MecanumDrive2 (force,torque):[" << force << "], [" << torque << "]" << std::endl;
     // Apply the wrench
-    chassisLink.AddWorldWrench(_ecm, force, torque);
+    chassisLink.AddWorldWrench(_ecm, force, torque,
+                              math::Vector3d(0.0, 0.0, this->dataPtr->forceOffsetZ));
 }
 void MecanumDrive2::PostUpdate(const SENTRY_GZ::SENTRY_SIM::UpdateInfo &_info,
                               const SENTRY_GZ::SENTRY_SIM::EntityComponentManager &_ecm)
